@@ -9,3 +9,6 @@ the copied `vec1.c` SHA-256 is
 
 The source begins with SQLite's public-domain dedication. It is compiled into
 `vec1.so` during the Semantic SQLite build. No local changes were made to `vec1.c`.
+
+The `semantic-sqlite.vec1-static` library (`vec1-static/`) compiles the same
+file with `-DVEC1_STATIC`, for programs that cannot load `vec1.so`.

@@ -51,7 +51,7 @@ let matches =
 
 Replace the placeholders in `model_id` with the hashes of the exact model and tokenizer files used to create the index. `attach` loads the bundled Vec1 extension and creates the index tables in the existing database; it also imports vectors from a previous Oonnxx index. The tables retain their `oonnxx_` prefix so existing databases remain readable after the package rename. It records the model ID and vector dimension and refuses incompatible embeddings. `upsert_many` writes a batch in one transaction, updating both the FTS5 text index and the Vec1 vector index. Single-row `upsert` and `delete` keep both indexes current. The caller owns and closes the SQLite connection.
 
-The package installs `vec1.so` with the library and loads it for each attached SQLite connection. If the extension has been relocated, set `SEMANTIC_SQLITE_VEC1_EXTENSION` to its file path. The old `OONNXX_VEC1_EXTENSION` variable remains a fallback for existing deployments. SQLite 3.38.0 or newer is required at build time and run time, with loadable extensions enabled; `attach` and `open_readonly` return an error when Vec1 cannot be loaded.
+By default, the package installs `vec1.so` and loads it for each attached SQLite connection. If the extension has been relocated, set `SEMANTIC_SQLITE_VEC1_EXTENSION` to its file path. The old `OONNXX_VEC1_EXTENSION` variable remains a fallback for existing deployments. SQLite 3.38.0 or newer is required at build time and run time. The default path needs loadable extensions enabled; the statically linked option below does not. `attach` and `open_readonly` return an error when Vec1 is unavailable.
 
 For an existing `Caqti_blocking.CONNECTION` using the SQLite3 driver, use `Semantic_sqlite_caqti.attach ~model_id conn` instead and add `semantic-sqlite.caqti` to the Dune dependencies. The Caqti facade exposes the same indexing, rebuild, and search functions. It uses the driver's underlying SQLite connection, so keep the blocking connection on the thread that created it.
 
@@ -73,6 +73,26 @@ After a rebuild, `search_vector` defaults to approximate search (`nprobe = 0.05`
 To query an existing database without changing it, open a read-only `Sqlite3.db` and call `Semantic_sqlite_sqlite3.open_readonly ~model_id db`. It loads Vec1 and checks the stored model ID but does not create or migrate tables; writes and `rebuild_ann` through that handle return errors. `Semantic_sqlite_caqti.open_readonly` provides the same behavior for a Caqti SQLite connection.
 
 For large inputs, split files into passages and give each passage a stable ID. Inputs above 16 KiB are rejected, and tokenization keeps at most 510 body tokens per passage. `Semantic_sqlite_eio.embed_passages` embeds independent passages on Eio domains with a caller-selected concurrency limit and preserves input order; add `semantic-sqlite.eio` to the Dune dependencies.
+
+## Link statically
+
+A statically linked executable can call neither `dlopen` nor SQLite's `load_extension`, so it must contain ONNX Runtime and Vec1.
+
+For ONNX Runtime, build its static archives (its `build.sh` without `--build_shared_lib`) and give them to the linker of the executable. `Semantic_sqlite.open_model` calls `OrtGetApiBase` directly when that symbol is linked into the program, and loads `libonnxruntime.so` otherwise; `ONNXRUNTIME_LIBRARY` is then ignored. The library refers to the symbol weakly, and a weak reference does not pull code out of an archive, so add `-Wl,--undefined=OrtGetApiBase` to the link:
+
+```
+(executable
+ (name main)
+ (libraries semantic-sqlite semantic-sqlite.sqlite3 semantic-sqlite.vec1-static sqlite3)
+ (link_flags
+  (-ccopt -static -ccopt -Wl,--undefined=OrtGetApiBase
+   -cclib -Wl,--start-group -cclib @/path/to/onnxruntime-archives.rsp -cclib -Wl,--end-group
+   -cclib -lstdc++)))
+```
+
+where `onnxruntime-archives.rsp` lists the `libonnxruntime_*.a` archives and those of ONNX Runtime's dependencies (ONNX, Protobuf lite, Abseil, cpuinfo, RE2, FlatBuffers), one path per line.
+
+For Vec1, add `semantic-sqlite.vec1-static` to the Dune dependencies and call `Semantic_sqlite_vec1_static.register ()` once, before opening the SQLite connections. The library compiles the bundled `vec1.c` into the program and registers it with `sqlite3_auto_extension`: every connection the process opens afterwards has Vec1, and `attach` and `open_readonly` use it without looking for `vec1.so`. This also serves a SQLite built without loadable extensions.
 
 ## Current limits
 
