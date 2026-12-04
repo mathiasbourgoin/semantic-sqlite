@@ -21,3 +21,10 @@
  (action
   (setenv SEMANTIC_SQLITE_VEC1_EXTENSION %{dep:../sqlite3/vec1.so}
    (run %{test}))))
+
+(test
+ (name test_vec1_static)
+ (libraries semantic-sqlite semantic-sqlite.sqlite3 semantic-sqlite.vec1-static sqlite3)
+ (action
+  (setenv SEMANTIC_SQLITE_VEC1_EXTENSION /nonexistent/vec1.so
+   (run %{test}))))

@@ -11,6 +11,13 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* Weak reference: non-NULL only when ONNX Runtime is linked into the
+   executable, for example from its static archives. The default build keeps
+   the reference undefined and loads the runtime with dlopen. A weak reference
+   does not pull a member out of an archive, so a static link passes
+   -Wl,--undefined=OrtGetApiBase (see README, "Link statically"). */
+#pragma weak OrtGetApiBase
+
 typedef struct {
   const OrtApi *api;
   void *library;
@@ -45,18 +52,22 @@ static void raise_status(const OrtApi *api, OrtStatus *status) {
 CAMLprim value semantic_sqlite_ort_open(value path, value threads) {
   CAMLparam2(path, threads);
   CAMLlocal1(result);
-  const char *library_path = getenv("ONNXRUNTIME_LIBRARY");
-  if (!library_path || !*library_path) library_path = "libonnxruntime.so";
-  void *library = dlopen(library_path, RTLD_NOW | RTLD_LOCAL);
-  if (!library) caml_failwith("Semantic_sqlite: cannot load ONNX Runtime; set ONNXRUNTIME_LIBRARY");
-  const OrtApiBase *(*get_api_base)(void) = dlsym(library, "OrtGetApiBase");
+  void *library = NULL;
+  const OrtApiBase *(*get_api_base)(void) = OrtGetApiBase;
   if (!get_api_base) {
-    dlclose(library);
-    caml_failwith("Semantic_sqlite: ONNX Runtime C API symbol missing");
+    const char *library_path = getenv("ONNXRUNTIME_LIBRARY");
+    if (!library_path || !*library_path) library_path = "libonnxruntime.so";
+    library = dlopen(library_path, RTLD_NOW | RTLD_LOCAL);
+    if (!library) caml_failwith("Semantic_sqlite: cannot load ONNX Runtime; set ONNXRUNTIME_LIBRARY");
+    get_api_base = dlsym(library, "OrtGetApiBase");
+    if (!get_api_base) {
+      dlclose(library);
+      caml_failwith("Semantic_sqlite: ONNX Runtime C API symbol missing");
+    }
   }
   const OrtApi *api = get_api_base()->GetApi(ORT_API_VERSION);
   if (!api) {
-    dlclose(library);
+    if (library) dlclose(library);
     caml_failwith("Semantic_sqlite: incompatible ONNX Runtime C API");
   }
   result = caml_alloc_custom(&session_ops, sizeof(semantic_sqlite_session), 0, 1);

@@ -1,0 +1,21 @@
+; Vec1 compiled into the executable instead of loaded from vec1.so, for
+; statically linked programs and for SQLite builds without loadable extensions.
+; Same source and same compiler options as ../sqlite3/vec1.so.
+
+(copy_files ../sqlite3/vendor/vec1.c)
+
+(library
+ (name semantic_sqlite_vec1_static)
+ (public_name semantic-sqlite.vec1-static)
+ (libraries sqlite3)
+ (foreign_stubs
+  (language c)
+  (names vec1 vec1_static_stubs)
+  (flags
+   (:standard
+    -O3
+    -DNDEBUG
+    -DVEC1_STATIC
+    -Dsqlite3_extension_init=semantic_sqlite_vec1_extension_init
+    -Werror=implicit-function-declaration)))
+ (c_library_flags -lm -pthread))
